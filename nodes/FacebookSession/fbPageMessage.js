@@ -116,6 +116,15 @@ async function sendPageMessage({ session, pageId, customerId, text }) {
 	const code = parsed && (typeof parsed.error === 'object' ? parsed.error.code : parsed.error);
 	if (problem) return { ok: false, status: problem, message: (fbMsg || 'Facebook báo lỗi phiên/giới hạn') + (code ? ' (mã ' + code + ')' : ''), code: code || null };
 	if (code === 1357004 || code === 1357054) tokenCache.delete(uid); // token cũ: lần sau lấy lại
+	// Facebook có lúc trả "Người này hiện không có mặt" (1545041) khi chính phiên đã bị đăng xuất.
+	// Kiểm tra lại phiên trước khi kết luận lỗi do khách: phiên chết thì trả auth/checkpoint để crm dừng tác vụ và giữ khách lại.
+	try { await getTokens(uid, cookie, session.userAgent, { force: true }); }
+	catch (e) {
+		if (e.status === 'auth' || e.status === 'checkpoint') {
+			tokenCache.delete(uid);
+			return { ok: false, status: e.status, message: e.message + ' (khi gửi Facebook báo: ' + (fbMsg || 'lỗi') + (code ? ', mã ' + code : '') + ')', code: code || null };
+		}
+	}
 	return { ok: false, status: parsed ? 'rejected' : 'error', message: (fbMsg || ('Facebook không xác nhận đã gửi (HTTP ' + res.status + ')')) + (code ? ' (mã ' + code + ')' : ''), code: code || null };
 }
 
