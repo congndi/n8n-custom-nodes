@@ -11,8 +11,11 @@
 const { httpsRequest, personalCookie, jazoest } = require('./fbCompose');
 
 const FATAL = ['auth', 'checkpoint', 'rate_limit'];
-const TOKEN_TTL_MS = 10 * 60 * 1000;
+const TOKEN_TTL_MS = 6 * 60 * 60 * 1000; // token hỏng thì Facebook báo mã riêng => lấy lại ngay, không cần làm mới sớm
+const VERIFY_GAP_MS = 15 * 60 * 1000;     // kiểm tra lại phiên khi bị từ chối: tối đa 1 lần / 15 phút / nick
+const TOKEN_ERRORS = [1357004, 1357054];  // token cũ: tin CHƯA được gửi, an toàn để lấy token mới và gửi lại 1 lần
 const tokenCache = new Map(); // uid -> { at, fbDtsg, lsd }
+const aliveAt = new Map();    // uid -> lần cuối biết chắc phiên còn sống (gửi được tin / mở được trang chủ)
 
 const cUserOf = (cookie) => { const m = /(?:^|;\s*)c_user=(\d+)/.exec(String(cookie || '')); return m ? m[1] : ''; };
 const isId = (v) => /^\d{5,25}$/.test(String(v || ''));
@@ -29,7 +32,7 @@ function extractTokens(html) {
 	return { fbDtsg: dtsg ? dtsg[1] : '', lsd: lsd ? lsd[1] : '', userId: user ? user[1] : '' };
 }
 
-// Lấy fb_dtsg/lsd từ trang chủ (cookie cá nhân). Nhớ 10 phút theo uid để không mở trang chủ trước mỗi tin.
+// Lấy fb_dtsg/lsd từ trang chủ (cookie cá nhân). Nhớ 6 giờ theo uid để không mở trang chủ trước mỗi tin.
 async function getTokens(uid, cookie, userAgent, { force = false } = {}) {
 	const c = tokenCache.get(uid);
 	if (!force && c && Date.now() - c.at < TOKEN_TTL_MS) return c;
@@ -50,6 +53,7 @@ async function getTokens(uid, cookie, userAgent, { force = false } = {}) {
 	}
 	const v = { at: Date.now(), fbDtsg: tk.fbDtsg, lsd: tk.lsd };
 	tokenCache.set(uid, v);
+	aliveAt.set(uid, Date.now());
 	return v;
 }
 
@@ -81,6 +85,34 @@ async function sendPageMessage({ session, pageId, customerId, text }) {
 	let tk;
 	try { tk = await getTokens(uid, cookie, session.userAgent); } catch (e) { return { ok: false, status: e.status || 'error', message: e.message }; }
 
+	let res = await postSend(uid, cookie, session.userAgent, tk, pageId, customerId, body);
+	if (res.error) return res.error;
+	let out = readSend(res);
+	if (!out.ok && TOKEN_ERRORS.includes(Number(out.code))) {
+		tokenCache.delete(uid);
+		try { tk = await getTokens(uid, cookie, session.userAgent, { force: true }); } catch (e) { return { ok: false, status: e.status || 'error', message: e.message }; }
+		res = await postSend(uid, cookie, session.userAgent, tk, pageId, customerId, body);
+		if (res.error) return res.error;
+		out = readSend(res);
+	}
+	if (out.ok) { aliveAt.set(uid, Date.now()); return out; }
+	if (out.status === 'auth' || out.status === 'checkpoint') { tokenCache.delete(uid); aliveAt.delete(uid); return out; }
+	// Facebook có lúc trả "Người này hiện không có mặt" (1545041) khi chính phiên đã bị đăng xuất.
+	// Chỉ kiểm tra lại phiên nếu 15 phút gần đây chưa có bằng chứng phiên còn sống (một tin gửi được là bằng chứng),
+	// để không mở trang chủ sau mỗi lần bị từ chối.
+	if (Date.now() - (aliveAt.get(uid) || 0) > VERIFY_GAP_MS) {
+		try { await getTokens(uid, cookie, session.userAgent, { force: true }); }
+		catch (e) {
+			if (e.status === 'auth' || e.status === 'checkpoint') {
+				tokenCache.delete(uid); aliveAt.delete(uid);
+				return { ok: false, status: e.status, message: e.message + ' (khi gửi Facebook báo: ' + out.message + ')', code: out.code || null };
+			}
+		}
+	}
+	return out;
+}
+
+async function postSend(uid, cookie, userAgent, tk, pageId, customerId, body) {
 	const mid = String(Math.floor(Math.random() * 1e14) + 1e13);
 	const form = new URLSearchParams({
 		client: 'mercury', source: 'source:page_unified_inbox', action_type: 'ma-type:user-generated-message',
@@ -91,17 +123,19 @@ async function sendPageMessage({ session, pageId, customerId, text }) {
 		fb_dtsg: tk.fbDtsg, jazoest: jazoest(tk.fbDtsg), lsd: tk.lsd, body,
 	}).toString();
 
-	let res;
 	try {
-		res = await httpsRequest({
+		return await httpsRequest({
 			method: 'POST', hostname: 'www.facebook.com', path: '/messaging/send/',
-			headers: { 'user-agent': session.userAgent, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8', 'accept-encoding': 'identity', 'accept-language': 'vi-VN,vi;q=0.9', origin: 'https://www.facebook.com', referer: 'https://www.facebook.com/', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'x-fb-lsd': tk.lsd, cookie },
+			headers: { 'user-agent': userAgent, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8', 'accept-encoding': 'identity', 'accept-language': 'vi-VN,vi;q=0.9', origin: 'https://www.facebook.com', referer: 'https://www.facebook.com/', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'x-fb-lsd': tk.lsd, cookie },
 			body: form, timeoutMs: 30000,
 		});
 	} catch (e) {
 		// Không biết Facebook đã nhận hay chưa: KHÔNG gửi lại, để người dùng kiểm tra hội thoại
-		return { ok: false, status: 'error', message: 'Lỗi mạng khi gửi (' + e.message + '). Chưa rõ tin đã tới khách chưa: kiểm tra hội thoại trước khi gửi lại.' };
+		return { error: { ok: false, status: 'error', message: 'Lỗi mạng khi gửi (' + e.message + '). Chưa rõ tin đã tới khách chưa: kiểm tra hội thoại trước khi gửi lại.' } };
 	}
+}
+
+function readSend(res) {
 	const raw = String(res.body || '').replace(/^for \(;;\);/, '');
 	let parsed = null;
 	try { parsed = JSON.parse(raw); } catch (e) { /* không phải JSON */ }
@@ -111,21 +145,10 @@ async function sendPageMessage({ session, pageId, customerId, text }) {
 		return { ok: true, status: 'sent', message: 'Đã gửi', messageId: a.message_id || '', timestamp: a.timestamp || Date.now() };
 	}
 	const problem = classifyProblem(res.status, res.location, raw, parsed);
-	if (problem === 'auth' || problem === 'checkpoint') tokenCache.delete(uid);
 	const fbMsg = cleanText(parsed && (parsed.errorDescription || parsed.errorSummary || (parsed.error && parsed.error.message)));
 	const code = parsed && (typeof parsed.error === 'object' ? parsed.error.code : parsed.error);
 	if (problem) return { ok: false, status: problem, message: (fbMsg || 'Facebook báo lỗi phiên/giới hạn') + (code ? ' (mã ' + code + ')' : ''), code: code || null };
-	if (code === 1357004 || code === 1357054) tokenCache.delete(uid); // token cũ: lần sau lấy lại
-	// Facebook có lúc trả "Người này hiện không có mặt" (1545041) khi chính phiên đã bị đăng xuất.
-	// Kiểm tra lại phiên trước khi kết luận lỗi do khách: phiên chết thì trả auth/checkpoint để crm dừng tác vụ và giữ khách lại.
-	try { await getTokens(uid, cookie, session.userAgent, { force: true }); }
-	catch (e) {
-		if (e.status === 'auth' || e.status === 'checkpoint') {
-			tokenCache.delete(uid);
-			return { ok: false, status: e.status, message: e.message + ' (khi gửi Facebook báo: ' + (fbMsg || 'lỗi') + (code ? ', mã ' + code : '') + ')', code: code || null };
-		}
-	}
 	return { ok: false, status: parsed ? 'rejected' : 'error', message: (fbMsg || ('Facebook không xác nhận đã gửi (HTTP ' + res.status + ')')) + (code ? ' (mã ' + code + ')' : ''), code: code || null };
 }
 
-module.exports = { sendPageMessage, getTokens, classifyProblem, extractTokens, FATAL, _test: { tokenCache } };
+module.exports = { sendPageMessage, getTokens, classifyProblem, extractTokens, FATAL, _test: { tokenCache, aliveAt, readSend } };

@@ -4,7 +4,7 @@ const https = require('https');
 const net = require('net');
 const { ALL_ACCOUNTS, personalAccountIds, accountGapMs, removeAccount } = require('./fbAccounts');
 const { NodeOperationError } = require('n8n-workflow');
-const { loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, loadAllSessions, runWithStore, storeOption } = require('./session');
+const { loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, loadAllSessions, runWithStore, activeStore, storeOption } = require('./session');
 const { fetchManagedPages, buildPageCookie } = require('./fbCompose');
 const { formatLoginNotice, vnClock } = require('./fbNotice');
 const { TELEGRAM_CREDENTIAL, sendTelegram, telegramState, telegramFor } = require('./fbTelegram'); // gửi Telegram dùng chung với các node Facebook khác
@@ -624,7 +624,7 @@ class FacebookLogin {
 					// Đã LƯU PHIÊN xong: trả kết quả ngay cho extension. Việc lấy danh sách Page và tin Telegram chạy NỀN sau đó.
 					const tgs = await telegramState(this, i);
 					const tg = tgs.tg;
-					const scan = isPage ? Promise.resolve(null) : refreshPagesFromCookie(cookie, ua, cUser, now);
+					const scan = isPage || activeStore() === 'crm' ? Promise.resolve(null) : refreshPagesFromCookie(cookie, ua, cUser, now);
 					const serverIpP = isPage || !tg ? Promise.resolve('') : lookupServerIp(); // chỉ tra khi sẽ gửi Telegram
 					runInBackground(
 						(async () => {

@@ -12,6 +12,7 @@ const current = new AsyncLocalStorage();
 const fileNow = () => current.getStore() || FILE;
 // Chạy fn với kho phiên đã chọn ('shared' | 'crm'); mọi hàm đọc/ghi phiên bên trong (kể cả việc chạy nền) dùng kho đó.
 function runWithStore(store, fn) { return current.run(STORES[store] || FILE, fn); }
+const activeStore = () => (fileNow() === CRM_FILE ? 'crm' : 'shared');
 const storeOption = (def) => ({
 	displayName: 'Kho Phiên',
 	name: 'sessionStore',
@@ -74,4 +75,4 @@ function listPageSessions() {
 	return listAccounts().filter(s => s.pageActorId);
 }
 
-module.exports = { FILE, CRM_FILE, runWithStore, storeOption, loadAllSessions, loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, listPageSessions };
+module.exports = { FILE, CRM_FILE, runWithStore, activeStore, storeOption, loadAllSessions, loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, listPageSessions };
