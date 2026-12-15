@@ -1,6 +1,6 @@
 'use strict';
 const { NodeOperationError } = require('n8n-workflow');
-const { loadSessionFor, runWithStore, storeOption } = require('./session');
+const { loadSessionFor, listAccounts, runWithStore, storeOption } = require('./session');
 const { accountOptions } = require('./fbLists');
 const { isDeadSession } = require('./fbAccounts');
 const { sendPageMessage, FATAL } = require('./fbPageMessage');
@@ -23,8 +23,20 @@ class FacebookPageMessage {
 			properties: [
 				storeOption('crm'),
 				{
+					displayName: 'Thao Tác',
+					name: 'operation',
+					type: 'options',
+					noDataExpression: true,
+					default: 'send',
+					options: [
+						{ name: 'Gửi Tin', value: 'send', description: 'Gửi một tin từ Page tới khách (mỗi item một tin)' },
+						{ name: 'Liệt Kê Nick Trong Kho', value: 'listAccounts', description: 'Trả danh sách nick cá nhân trong kho (tên, trạng thái, Page quản lý). Chỉ đọc file, không gọi Facebook' },
+					],
+				},
+				{
 					displayName: 'Tài Khoản Admin',
 					name: 'account',
+					displayOptions: { show: { operation: ['send'] } },
 					type: 'options',
 					typeOptions: { loadOptionsMethod: 'getAccounts' },
 					default: '',
@@ -33,6 +45,7 @@ class FacebookPageMessage {
 				{
 					displayName: 'ID Page',
 					name: 'pageId',
+					displayOptions: { show: { operation: ['send'] } },
 					type: 'string',
 					default: '',
 					placeholder: '106543748851777',
@@ -41,6 +54,7 @@ class FacebookPageMessage {
 				{
 					displayName: 'ID Khách',
 					name: 'customerId',
+					displayOptions: { show: { operation: ['send'] } },
 					type: 'string',
 					default: '',
 					placeholder: '100003486857744',
@@ -49,6 +63,7 @@ class FacebookPageMessage {
 				{
 					displayName: 'Nội Dung',
 					name: 'text',
+					displayOptions: { show: { operation: ['send'] } },
 					type: 'string',
 					typeOptions: { rows: 4 },
 					default: '',
@@ -57,6 +72,7 @@ class FacebookPageMessage {
 				{
 					displayName: 'Bỏ Qua Tài Khoản Đã Chết',
 					name: 'skipDead',
+					displayOptions: { show: { operation: ['send'] } },
 					type: 'boolean',
 					default: true,
 					description: 'Không gửi nếu workflow Giữ Phiên đã đánh dấu tài khoản hết hạn / checkpoint (trả status "auth")',
@@ -82,6 +98,18 @@ class FacebookPageMessage {
 	async executeInStore() {
 		const node = this.getNode();
 		const items = this.getInputData();
+		if (this.getNodeParameter('operation', 0, 'send') === 'listAccounts') {
+			const all = listAccounts();
+			const accounts = all.filter((s) => !s.pageActorId).map((s) => {
+				// Page quản lý: danh sách lưu lúc gửi phiên; dữ liệu cũ thì suy từ các phiên Page tạo bởi nick này
+				const derived = all.filter((x) => x.pageActorId && (x.personalUid === s.uid || /(?:^|;\s*)c_user=(\d+)/.exec(String(x.cookie || ''))?.[1] === s.uid))
+					.map((x) => ({ id: String(x.pageActorId), name: String(x.name || '') }));
+				const dead = isDeadSession(s);
+				return { uid: String(s.uid), name: String(s.name || ''), saved_at: s.savedAt || '', status: dead ? String(s.lastCheck.status) : 'ok',
+					pages: Array.isArray(s.managedPages) && s.managedPages.length ? s.managedPages : derived };
+			}).sort((a, b) => String(b.saved_at).localeCompare(String(a.saved_at)));
+			return [[{ json: { success: true, accounts }, pairedItem: { item: 0 } }]];
+		}
 		const out = [];
 		let stopped = null; // { status, message } sau lỗi nghiêm trọng
 		for (let i = 0; i < items.length; i++) {

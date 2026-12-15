@@ -317,6 +317,19 @@ async function waitBackground() {
 }
 
 // Lấy danh sách Page đang quản lý bằng cookie cá nhân và tạo/làm mới phiên cho từng Page. Không bao giờ ném lỗi.
+// Kho CRM: chỉ ghi danh sách Page (id, tên) vào bản ghi nick, không tạo phiên Page.
+async function listPagesForAccount(cookie, ua, cUser, now) {
+	try {
+		const list = await fetchManagedPages(cookie, ua || DEFAULT_UA);
+		const pages = list.map((p) => ({ id: String(p.id || ''), name: String(p.name || '').slice(0, 200) }))
+			.filter((p) => /^\d{5,}$/.test(p.id) && p.id !== cUser);
+		saveSessionFor(cUser, { managedPages: pages, pagesAt: now });
+		return { pages, error: '' };
+	} catch (e) {
+		return { pages: [], error: e.message || String(e) };
+	}
+}
+
 async function refreshPagesFromCookie(cookie, ua, cUser, now) {
 	const pages = [];
 	try {
@@ -624,7 +637,7 @@ class FacebookLogin {
 					// Đã LƯU PHIÊN xong: trả kết quả ngay cho extension. Việc lấy danh sách Page và tin Telegram chạy NỀN sau đó.
 					const tgs = await telegramState(this, i);
 					const tg = tgs.tg;
-					const scan = isPage || activeStore() === 'crm' ? Promise.resolve(null) : refreshPagesFromCookie(cookie, ua, cUser, now);
+					const scan = isPage ? Promise.resolve(null) : activeStore() === 'crm' ? listPagesForAccount(cookie, ua, cUser, now) : refreshPagesFromCookie(cookie, ua, cUser, now);
 					const serverIpP = isPage || !tg ? Promise.resolve('') : lookupServerIp(); // chỉ tra khi sẽ gửi Telegram
 					runInBackground(
 						(async () => {
