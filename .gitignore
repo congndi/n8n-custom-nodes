@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+# sessions & runtime data (cookies, tokens, per-node state)
+zalo-sessions.json
+zalo-node-data.json
+fb-sessions.json
+**/fb-node-data.json
+**/fb-node-data.json.bak
+**/friendRequestSentLog.json
+**/forwardSourceCache.json
+*.tmp
+*.corrupt-*
+.env*
+# manual backups (history now lives in git)
+*.bak
+*.bak-*
+*.bak.*
+*.bak_*

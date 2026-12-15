@@ -1,0 +1,38 @@
+{
+  "name": "n8n-nodes-kylenguyen",
+  "version": "0.9.3",
+  "description": "Cac node Zalo ca nhan tu viet dung zca-js",
+  "keywords": [
+    "n8n-community-node-package"
+  ],
+  "license": "MIT",
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "nodes": [
+      "nodes/ZaloPersonal/ZaloPersonal.node.js",
+      "nodes/ZaloTrigger/ZaloTrigger.node.js",
+      "nodes/ZaloGetGroups/ZaloGetGroups.node.js",
+      "nodes/ZaloGetGroupMembers/ZaloGetGroupMembers.node.js",
+      "nodes/ZaloGetUserInfo/ZaloGetUserInfo.node.js",
+      "nodes/ZaloGetFriends/ZaloGetFriends.node.js",
+      "nodes/ZaloSendUserMessage/ZaloSendUserMessage.node.js",
+      "nodes/ZaloSendGroupMessage/ZaloSendGroupMessage.node.js",
+      "nodes/ZaloForwardMessage/ZaloForwardMessage.node.js",
+      "nodes/ZaloLeaveGroup/ZaloLeaveGroup.node.js",
+      "nodes/ZaloUpdateGroupProfile/ZaloUpdateGroupProfile.node.js",
+      "nodes/ZaloGetGroupAdmins/ZaloGetGroupAdmins.node.js",
+      "nodes/ZaloAddUserToGroup/ZaloAddUserToGroup.node.js",
+      "nodes/ZaloManageLabels/ZaloManageLabels.node.js",
+      "nodes/ZaloFindUserByPhone/ZaloFindUserByPhone.node.js",
+      "nodes/ZaloGetSentFriendRequests/ZaloGetSentFriendRequests.node.js",
+      "nodes/ZaloGetReceivedFriendRequests/ZaloGetReceivedFriendRequests.node.js",
+      "nodes/ZaloGetFriendRecommendations/ZaloGetFriendRecommendations.node.js",
+      "nodes/ZaloGetGroupChatHistory/ZaloGetGroupChatHistory.node.js",
+      "nodes/ZaloBirthdayGreeting/ZaloBirthdayGreeting.node.js",
+      "nodes/ZaloForwardImages/ZaloForwardImages.node.js",
+      "nodes/ZaloForwardSourceCache/ZaloForwardSourceCache.node.js",
+      "nodes/ZaloJoinGroupByLink/ZaloJoinGroupByLink.node.js",
+      "nodes/ZaloReport/ZaloReport.node.js"
+    ]
+  }
+}
