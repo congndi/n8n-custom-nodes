@@ -16,3 +16,4 @@ fb-sessions.json
 *.bak-*
 *.bak.*
 *.bak_*
+crm-fb-sessions.json

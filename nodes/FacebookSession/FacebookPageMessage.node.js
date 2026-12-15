@@ -1,6 +1,6 @@
 'use strict';
 const { NodeOperationError } = require('n8n-workflow');
-const { loadSessionFor } = require('./session');
+const { loadSessionFor, runWithStore, storeOption } = require('./session');
 const { accountOptions } = require('./fbLists');
 const { isDeadSession } = require('./fbAccounts');
 const { sendPageMessage, FATAL } = require('./fbPageMessage');
@@ -21,6 +21,7 @@ class FacebookPageMessage {
 			inputs: ['main'],
 			outputs: ['main'],
 			properties: [
+				storeOption('crm'),
 				{
 					displayName: 'Tài Khoản Admin',
 					name: 'account',
@@ -66,13 +67,19 @@ class FacebookPageMessage {
 		this.methods = {
 			loadOptions: {
 				async getAccounts() {
-					return accountOptions();
+					const store = this.getCurrentNodeParameter('sessionStore') || 'crm';
+					return runWithStore(store, () => accountOptions());
 				},
 			},
 		};
 	}
 
 	async execute() {
+		const store = this.getNodeParameter('sessionStore', 0, 'crm');
+		return runWithStore(store, () => FacebookPageMessage.prototype.executeInStore.call(this));
+	}
+
+	async executeInStore() {
 		const node = this.getNode();
 		const items = this.getInputData();
 		const out = [];

@@ -4,7 +4,7 @@ const https = require('https');
 const net = require('net');
 const { ALL_ACCOUNTS, personalAccountIds, accountGapMs, removeAccount } = require('./fbAccounts');
 const { NodeOperationError } = require('n8n-workflow');
-const { loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, loadAllSessions } = require('./session');
+const { loadSessionFor, saveSessionFor, deleteSessionFor, listAccounts, loadAllSessions, runWithStore, storeOption } = require('./session');
 const { fetchManagedPages, buildPageCookie } = require('./fbCompose');
 const { formatLoginNotice, vnClock } = require('./fbNotice');
 const { TELEGRAM_CREDENTIAL, sendTelegram, telegramState, telegramFor } = require('./fbTelegram'); // gửi Telegram dùng chung với các node Facebook khác
@@ -380,6 +380,7 @@ class FacebookLogin {
 			// [Gửi Thông Báo Telegram] -> [Credential Telegram API] -> [Telegram Chat ID]. Tắt nút thì cả hai ô sau đều ẩn.
 			credentials: [TELEGRAM_CREDENTIAL],
 			properties: [
+				storeOption('shared'),
 				{
 					displayName: 'Thao Tác',
 					name: 'operation',
@@ -509,6 +510,11 @@ class FacebookLogin {
 	}
 
 	async execute() {
+		const store = this.getNodeParameter('sessionStore', 0, 'shared');
+		return runWithStore(store, () => FacebookLogin.prototype.executeInStore.call(this));
+	}
+
+	async executeInStore() {
 		const items = this.getInputData();
 		const out = [];
 
